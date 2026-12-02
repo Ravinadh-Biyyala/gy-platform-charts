@@ -17,6 +17,9 @@ reproduces what is running.
 | `charts/mayan-node-backend` | DEV, UAT | mayan-edms | mayan-node-backend |
 | `charts/embrace` | DEV | mhsss-embrace | embrace |
 | `charts/mule-log-archiver` | UAT | mule-log-archiver | mule-log-archiver |
+| `charts/mof` | DEV, UAT | mof-dev (DEV), mof-uat (UAT) | - (exported, not yet a Helm release) |
+| `charts/gro` | DEV, UAT | gro-dev (DEV), gro-uat (UAT) | - (exported, not yet a Helm release) |
+| `charts/citizen360` | DEV | citizen360-dev | - (exported, not yet a Helm release) |
 | `upstream/mariadb-operator` | DEV, UAT | values only (upstream chart 26.10.1) | |
 
 `values.yaml` = chart defaults, `values-<env>.yaml` = what differs per environment.
