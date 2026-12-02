@@ -1,0 +1,6 @@
+apiVersion: v2
+name: citizen360
+description: citizen360 (recovered from the live namespaces)
+type: application
+version: 0.1.0
+appVersion: "1.0"

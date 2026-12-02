@@ -1,0 +1,405 @@
+# mof - DEV: namespace mof-dev
+# Recovered from the live namespace (scripts/export-namespace.sh); reproduces it (verify with kubectl diff).
+# Secrets are NOT here - create them first; the pods read them by name:
+#   cashgrant-credentials  (Opaque)  keys: password, username
+#   ekdigital-regcred  (kubernetes.io/dockerconfigjson)  keys: .dockerconfigjson
+#   mof-admin-backend-secrets  (Opaque)  keys: DATABASE_URL, KC_SERVICE_CLIENT_SECRET, SMS_PASSWORD, SMTP_PASSWORD
+#   mof-citizen-backend-secrets  (Opaque)  keys: DATABASE_URL
+#   postgres-credentials  (Opaque)  keys: POSTGRES_DB, POSTGRES_PASSWORD, POSTGRES_USER
+configMaps:
+  mof-admin-backend-config:
+    data:
+      API_DOCS_ENABLED: 'false'
+      APP_NAME: MOF Admin Portal
+      AUTH_MODE: enforce
+      BASE_PATH: /staff/api
+      KC_ALLOWED_CLIENTS: mof-portal,myguyana-portal
+      KC_CLIENT_ID: mof-portal
+      KC_REALM: Guyana-Gov-dev
+      KC_URL: https://keycloakdev.portal.gov.gy
+      LOG_FORMAT: json
+      LOG_LEVEL: info
+      MAIL_ENABLED: 'false'
+      MFA_ENABLED: 'false'
+      NODE_ENV: production
+      PG_POOL_MAX: '10'
+      PORT: '8081'
+      REDIS_ENABLED: 'false'
+      SMS_ENABLED: 'false'
+    labels:
+      app: mof-admin-backend
+  mof-citizen-backend-config:
+    data:
+      API_DOCS_ENABLED: 'false'
+      APP_NAME: MOF Citizen Portal
+      BASE_PATH: /api
+      CASHGRANT_PG_POOL_MAX: '5'
+      KC_ALLOWED_CLIENTS: citizen-portal
+      KC_AUDIENCE: mof-portal
+      KC_REALM: Guyana-Citizen-dev
+      KC_URL: https://keycloakdev.portal.gov.gy
+      LOG_FORMAT: json
+      LOG_LEVEL: info
+      NODE_ENV: production
+      PG_POOL_MAX: '10'
+      PORT: '8081'
+      REDIS_ENABLED: 'false'
+    labels:
+      app: mof-citizen-backend
+deployments:
+  mof-admin-backend:
+    labels:
+      app: mof-admin-backend
+    spec:
+      progressDeadlineSeconds: 600
+      replicas: 1
+      revisionHistoryLimit: 10
+      selector:
+        matchLabels:
+          app: mof-admin-backend
+      strategy:
+        rollingUpdate:
+          maxSurge: 25%
+          maxUnavailable: 25%
+        type: RollingUpdate
+      template:
+        metadata:
+          labels:
+            app: mof-admin-backend
+        spec:
+          containers:
+          - envFrom:
+            - configMapRef:
+                name: mof-admin-backend-config
+            - secretRef:
+                name: mof-admin-backend-secrets
+            image: ekdigital/mof-nonprod:mof-admin-portal-dev-v9@sha256:cd71a11f6a7914187f5081385a3bf12173f9384434894f19234d52d50904e89f
+            imagePullPolicy: Always
+            livenessProbe:
+              failureThreshold: 3
+              periodSeconds: 20
+              successThreshold: 1
+              tcpSocket:
+                port: http
+              timeoutSeconds: 1
+            name: mof-admin-backend
+            ports:
+            - containerPort: 8081
+              name: http
+              protocol: TCP
+            readinessProbe:
+              failureThreshold: 3
+              httpGet:
+                path: /health
+                port: http
+                scheme: HTTP
+              periodSeconds: 10
+              successThreshold: 1
+              timeoutSeconds: 1
+            resources:
+              limits:
+                memory: 512Mi
+              requests:
+                cpu: 50m
+                memory: 128Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                - ALL
+            startupProbe:
+              failureThreshold: 36
+              periodSeconds: 5
+              successThreshold: 1
+              tcpSocket:
+                port: http
+              timeoutSeconds: 1
+            terminationMessagePath: /dev/termination-log
+            terminationMessagePolicy: File
+          dnsPolicy: ClusterFirst
+          imagePullSecrets:
+          - name: ekdigital-regcred
+          restartPolicy: Always
+          schedulerName: default-scheduler
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          terminationGracePeriodSeconds: 30
+  mof-citizen-backend:
+    labels:
+      app: mof-citizen-backend
+    spec:
+      progressDeadlineSeconds: 600
+      replicas: 1
+      revisionHistoryLimit: 10
+      selector:
+        matchLabels:
+          app: mof-citizen-backend
+      strategy:
+        rollingUpdate:
+          maxSurge: 25%
+          maxUnavailable: 25%
+        type: RollingUpdate
+      template:
+        metadata:
+          labels:
+            app: mof-citizen-backend
+        spec:
+          containers:
+          - env:
+            - name: CASHGRANT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: cashgrant-credentials
+            - name: CASHGRANT_DATABASE_URL
+              value: postgres://cashgrant_api:$(CASHGRANT_DB_PASSWORD)@postgres.mof-dev.svc.cluster.local:5432/cashgrant_legacy
+            envFrom:
+            - configMapRef:
+                name: mof-citizen-backend-config
+            - secretRef:
+                name: mof-citizen-backend-secrets
+            image: ekdigital/mof-nonprod:mof-citizen-portal-dev-v16@sha256:081721b94fae4d6a3ce11251af64218b19fc5667bbf573e51d8d83efc93ff660
+            imagePullPolicy: Always
+            livenessProbe:
+              failureThreshold: 3
+              periodSeconds: 20
+              successThreshold: 1
+              tcpSocket:
+                port: http
+              timeoutSeconds: 1
+            name: mof-citizen-backend
+            ports:
+            - containerPort: 8081
+              name: http
+              protocol: TCP
+            readinessProbe:
+              failureThreshold: 3
+              httpGet:
+                path: /health
+                port: http
+                scheme: HTTP
+              periodSeconds: 10
+              successThreshold: 1
+              timeoutSeconds: 1
+            resources:
+              limits:
+                memory: 512Mi
+              requests:
+                cpu: 50m
+                memory: 128Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                - ALL
+            startupProbe:
+              failureThreshold: 24
+              periodSeconds: 5
+              successThreshold: 1
+              tcpSocket:
+                port: http
+              timeoutSeconds: 1
+            terminationMessagePath: /dev/termination-log
+            terminationMessagePolicy: File
+          dnsPolicy: ClusterFirst
+          imagePullSecrets:
+          - name: ekdigital-regcred
+          restartPolicy: Always
+          schedulerName: default-scheduler
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          terminationGracePeriodSeconds: 30
+networkPolicies:
+  allow-myguyana-to-mof-citizen-backend:
+    spec:
+      ingress:
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: onecitizen-dev
+        ports:
+        - port: 8081
+          protocol: TCP
+      - from:
+        - podSelector: {}
+      podSelector:
+        matchLabels:
+          app: mof-citizen-backend
+      policyTypes:
+      - Ingress
+  allow-myguyana-to-mof-citizen-portal:
+    spec:
+      ingress:
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: onecitizen-dev
+        ports:
+        - port: 8081
+          protocol: TCP
+      - from:
+        - podSelector: {}
+      podSelector:
+        matchLabels:
+          app: mof-citizen-portal
+      policyTypes:
+      - Ingress
+roleBindings:
+  developer-read-secrets:
+    labels:
+      purpose: developer-access
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: developer-read-secrets
+    subjects:
+    - kind: ServiceAccount
+      name: developer-readonly
+      namespace: developer-access
+services:
+  mof-admin-backend:
+    labels:
+      app: mof-admin-backend
+    spec:
+      internalTrafficPolicy: Cluster
+      ipFamilies:
+      - IPv4
+      ipFamilyPolicy: SingleStack
+      ports:
+      - name: http
+        port: 8081
+        protocol: TCP
+        targetPort: http
+      selector:
+        app: mof-admin-backend
+      sessionAffinity: None
+      type: ClusterIP
+  mof-citizen-backend:
+    labels:
+      app: mof-citizen-backend
+    spec:
+      internalTrafficPolicy: Cluster
+      ipFamilies:
+      - IPv4
+      ipFamilyPolicy: SingleStack
+      ports:
+      - name: http
+        port: 8081
+        protocol: TCP
+        targetPort: http
+      selector:
+        app: mof-citizen-backend
+      sessionAffinity: None
+      type: ClusterIP
+  postgres:
+    labels:
+      app: postgres
+    spec:
+      internalTrafficPolicy: Cluster
+      ipFamilies:
+      - IPv4
+      ipFamilyPolicy: SingleStack
+      ports:
+      - name: postgres
+        port: 5432
+        protocol: TCP
+        targetPort: 5432
+      selector:
+        app: postgres
+      sessionAffinity: None
+      type: ClusterIP
+statefulSets:
+  postgres:
+    labels:
+      app: postgres
+    spec:
+      persistentVolumeClaimRetentionPolicy:
+        whenDeleted: Retain
+        whenScaled: Retain
+      podManagementPolicy: OrderedReady
+      replicas: 1
+      revisionHistoryLimit: 10
+      selector:
+        matchLabels:
+          app: postgres
+      serviceName: postgres
+      template:
+        metadata:
+          labels:
+            app: postgres
+        spec:
+          containers:
+          - env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            envFrom:
+            - secretRef:
+                name: postgres-credentials
+            image: postgres:16
+            imagePullPolicy: IfNotPresent
+            livenessProbe:
+              exec:
+                command:
+                - sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+              failureThreshold: 3
+              initialDelaySeconds: 30
+              periodSeconds: 20
+              successThreshold: 1
+              timeoutSeconds: 1
+            name: postgres
+            ports:
+            - containerPort: 5432
+              name: postgres
+              protocol: TCP
+            readinessProbe:
+              exec:
+                command:
+                - sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+              failureThreshold: 3
+              initialDelaySeconds: 10
+              periodSeconds: 10
+              successThreshold: 1
+              timeoutSeconds: 1
+            resources:
+              limits:
+                cpu: '1'
+                memory: 1Gi
+              requests:
+                cpu: 50m
+                memory: 256Mi
+            terminationMessagePath: /dev/termination-log
+            terminationMessagePolicy: File
+            volumeMounts:
+            - mountPath: /var/lib/postgresql/data
+              name: data
+          dnsPolicy: ClusterFirst
+          restartPolicy: Always
+          schedulerName: default-scheduler
+          securityContext: {}
+          terminationGracePeriodSeconds: 30
+      updateStrategy:
+        rollingUpdate:
+          partition: 0
+        type: RollingUpdate
+      volumeClaimTemplates:
+      - apiVersion: v1
+        kind: PersistentVolumeClaim
+        metadata:
+          creationTimestamp: null
+          name: data
+        spec:
+          accessModes:
+          - ReadWriteOnce
+          resources:
+            requests:
+              storage: 10Gi
+          storageClassName: nutanix-volume
+          volumeMode: Filesystem
+        status:
+          phase: Pending
