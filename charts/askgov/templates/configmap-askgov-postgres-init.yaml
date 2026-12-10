@@ -1,0 +1,33 @@
+apiVersion: v1
+data:
+  01-databases.sh: |
+    #!/bin/sh
+    # Runs once, when the data volume is new (docker-entrypoint-initdb.d), as the superuser.
+    # One PostgreSQL server, one database per service, each owned by its own login role:
+    #   askgov    the AskGov API and memory worker (schema askgov; tables created by `python -m app.db`)
+    #   litellm   LiteLLM's virtual keys, budgets and spend logs (LiteLLM migrates it itself)
+    #   langfuse  Langfuse's metadata (Langfuse migrates it itself; traces live in ClickHouse)
+    # None of the roles is a superuser. Passwords are hex (infra/init-env.ps1), so they need no quoting.
+    set -e
+
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<EOSQL
+    -- askgov: the API's role may connect and create its schema, and owns everything it creates there.
+    -- The vector extension is created here because that role may not; Mem0's own
+    -- "CREATE EXTENSION IF NOT EXISTS vector" then finds it and does nothing.
+    CREATE EXTENSION IF NOT EXISTS vector;
+    CREATE ROLE askgov LOGIN PASSWORD '$ASKGOV_DB_PASSWORD';
+    GRANT CONNECT, CREATE, TEMPORARY ON DATABASE "$POSTGRES_DB" TO askgov;
+    -- Mem0 resolves the vector type through search_path "askgov, public".
+    GRANT USAGE ON SCHEMA public TO askgov;
+
+    CREATE ROLE litellm LOGIN PASSWORD '$LITELLM_DB_PASSWORD';
+    CREATE DATABASE litellm OWNER litellm;
+
+    CREATE ROLE langfuse LOGIN PASSWORD '$LANGFUSE_DB_PASSWORD';
+    CREATE DATABASE langfuse OWNER langfuse;
+    EOSQL
+
+    echo "databases ready: $POSTGRES_DB (role askgov, extension vector), litellm, langfuse"
+kind: ConfigMap
+metadata:
+  name: askgov-postgres-init

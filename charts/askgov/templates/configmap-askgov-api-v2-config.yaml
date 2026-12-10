@@ -1,0 +1,43 @@
+apiVersion: v1
+data:
+  APP_ENV: dev
+  AUDIT_LOG_RETENTION_DAYS: "400"
+  CHAT_REQUIRED_ROLE: citizen
+  CORS_ALLOWED_ORIGINS: https://onecitizendev.portal.gov.gy
+  DOCS_ENABLED: "false"
+  GUARDRAILS_ENABLED: "false"
+  GUARDRAILS_MODE: enforce
+  KEYCLOAK_CLIENT_ID: myguyana-web
+  KEYCLOAK_ISSUER: https://keycloakdev.portal.gov.gy/realms/Guyana-Citizen-dev
+  KNOWLEDGE_MCP_SERVER_URL: http://askgov-litellm:4000/mcp/KodiKnowledge
+  KODI_TOKEN_URL: https://kodidev.portal.gov.gy/v1/auth/token
+  LLM_BASE_URL: http://askgov-litellm:4000/v1
+  LLM_MODEL: claude-sonnet-5.5
+  LOG_DIR: /var/log/askgov
+  LOG_FORMAT: json
+  LOG_LEVEL: info
+  LOG_RETENTION_DAYS: "30"
+  MCP_API_KEY_HEADER: x-litellm-api-key
+  MCP_API_KEY_SCHEME: Bearer
+  MCP_ENABLED: "true"
+  MCP_SERVER_URL: http://askgov-litellm:4000/mcp/MyGuyanaAPI
+  MEMORY_ENABLED: "false"
+  POSTGRES_AUTO_MIGRATE: "false"
+  POSTGRES_DB: askgov
+  POSTGRES_HOST: askgov-postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_SCHEMA: askgov
+  POSTGRES_USER: askgov
+  STT_BASE_URL: http://askgov-stt:8000/v1
+  STT_ENABLED: "true"
+  STT_LANGUAGE: en
+  STT_MODEL: parakeet-tdt-0.6b-v2
+  TRACING_BASE_URL: http://askgov-phoenix:6006
+  TRACING_CONTENT: "false"
+  TRACING_ENABLED: "true"
+  TRACING_ENVIRONMENT: dev
+  TRACING_MODEL_CALLS_TRACED_BY_GATEWAY: "true"
+  TRACING_PROJECT: askgov-agent
+kind: ConfigMap
+metadata:
+  name: askgov-api-v2-config

@@ -1,0 +1,15 @@
+apiVersion: v1
+data:
+  HF_HUB_OFFLINE: "false"
+  LOG_LEVEL: info
+  STT_CPU_THREADS: "4"
+  STT_MAX_AUDIO_SECONDS: "120"
+  STT_MAX_CONCURRENCY: "2"
+  STT_MAX_UPLOAD_MB: "15"
+  STT_MODEL: nemo-parakeet-tdt-0.6b-v2
+  STT_MODEL_ID: parakeet-tdt-0.6b-v2
+  STT_QUANTIZATION: int8
+  STT_VAD_ENABLED: "true"
+kind: ConfigMap
+metadata:
+  name: askgov-stt-config

@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: askgov-presidio-analyzer
+spec:
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+    - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+    - name: http
+      port: 3000
+      protocol: TCP
+      targetPort: 3000
+  selector:
+    app: askgov-presidio-analyzer
+  sessionAffinity: None
+  type: ClusterIP

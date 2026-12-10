@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: askgov-presidio-anonymizer
+spec:
+  progressDeadlineSeconds: 600
+  replicas: {{ .Values.replicas.presidioAnonymizer }}
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: askgov-presidio-anonymizer
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: askgov-presidio-anonymizer
+    spec:
+      containers:
+        - env:
+            - name: PORT
+              value: "3000"
+            - name: WORKERS
+              value: "1"
+          image: '{{ .Values.images.presidioAnonymizer }}'
+          imagePullPolicy: IfNotPresent
+          name: presidio-anonymizer
+          ports:
+            - containerPort: 3000
+              name: http
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            periodSeconds: 10
+            successThreshold: 1
+            tcpSocket:
+              port: 3000
+            timeoutSeconds: 1
+          resources:
+            limits:
+              memory: '{{ .Values.resources.presidioAnonymizer.limits.memory }}'
+              cpu: '{{ .Values.resources.presidioAnonymizer.limits.cpu }}'
+            requests:
+              cpu: '{{ .Values.resources.presidioAnonymizer.requests.cpu }}'
+              memory: '{{ .Values.resources.presidioAnonymizer.requests.memory }}'
+          startupProbe:
+            failureThreshold: 30
+            periodSeconds: 10
+            successThreshold: 1
+            tcpSocket:
+              port: 3000
+            timeoutSeconds: 1
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30

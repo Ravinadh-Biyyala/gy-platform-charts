@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/component: frontend
+    app.kubernetes.io/name: myguyana-admin-frontend
+    app.kubernetes.io/part-of: myguyana-admin-portal
+  name: myguyana-admin-frontend
+spec:
+  progressDeadlineSeconds: 600
+  replicas: {{ .Values.replicas.myguyanaAdminFrontend }}
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: myguyana-admin-frontend
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: frontend
+        app.kubernetes.io/name: myguyana-admin-frontend
+        app.kubernetes.io/part-of: myguyana-admin-portal
+    spec:
+      containers:
+        - env:
+            - name: API_UPSTREAM
+              value: http://myguyana-admin-backend:8081
+            - name: API_BASE
+              value: /staff/api/v1
+            - name: UPLOAD_MAX
+              value: 25m
+            - name: APP_NAME
+              value: MyGuyana Staff Portal
+            - name: KC_URL
+              value: https://keycloakdev.portal.gov.gy
+            - name: KC_REALM
+              value: Guyana-Gov-dev
+          image: '{{ .Values.images.myguyanaAdminFrontend }}'
+          imagePullPolicy: Always
+          livenessProbe:
+            failureThreshold: 3
+            periodSeconds: 20
+            successThreshold: 1
+            tcpSocket:
+              port: http
+            timeoutSeconds: 1
+          name: frontend
+          ports:
+            - containerPort: 80
+              name: http
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /staff/
+              port: http
+              scheme: HTTP
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
+          resources:
+            limits:
+              memory: '{{ .Values.resources.myguyanaAdminFrontend.limits.memory }}'
+              cpu: '{{ .Values.resources.myguyanaAdminFrontend.limits.cpu }}'
+            requests:
+              cpu: '{{ .Values.resources.myguyanaAdminFrontend.requests.cpu }}'
+              memory: '{{ .Values.resources.myguyanaAdminFrontend.requests.memory }}'
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              add:
+                - CHOWN
+                - SETUID
+                - SETGID
+                - NET_BIND_SERVICE
+              drop:
+                - ALL
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+        - name: ekdigital-regcred
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30

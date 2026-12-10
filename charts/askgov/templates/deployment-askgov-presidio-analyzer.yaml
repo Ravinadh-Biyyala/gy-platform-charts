@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: askgov-presidio-analyzer
+spec:
+  progressDeadlineSeconds: 600
+  replicas: {{ .Values.replicas.presidioAnalyzer }}
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: askgov-presidio-analyzer
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: askgov-presidio-analyzer
+    spec:
+      containers:
+        - env:
+            - name: PORT
+              value: "3000"
+            - name: WORKERS
+              value: "1"
+          image: '{{ .Values.images.presidioAnalyzer }}'
+          imagePullPolicy: IfNotPresent
+          name: presidio-analyzer
+          ports:
+            - containerPort: 3000
+              name: http
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            periodSeconds: 10
+            successThreshold: 1
+            tcpSocket:
+              port: 3000
+            timeoutSeconds: 1
+          resources:
+            limits:
+              memory: '{{ .Values.resources.presidioAnalyzer.limits.memory }}'
+              cpu: '{{ .Values.resources.presidioAnalyzer.limits.cpu }}'
+            requests:
+              cpu: '{{ .Values.resources.presidioAnalyzer.requests.cpu }}'
+              memory: '{{ .Values.resources.presidioAnalyzer.requests.memory }}'
+          startupProbe:
+            failureThreshold: 60
+            periodSeconds: 10
+            successThreshold: 1
+            tcpSocket:
+              port: 3000
+            timeoutSeconds: 1
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30

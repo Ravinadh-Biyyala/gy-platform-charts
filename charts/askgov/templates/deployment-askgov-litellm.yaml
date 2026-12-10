@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: askgov-litellm
+spec:
+  progressDeadlineSeconds: 600
+  replicas: {{ .Values.replicas.litellm }}
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: askgov-litellm
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: askgov-litellm
+    spec:
+      containers:
+        - args:
+            - --config
+            - /app/config.yaml
+            - --port
+            - "4000"
+          envFrom:
+            - secretRef:
+                name: askgov-litellm-secrets
+          image: '{{ .Values.images.litellm }}'
+          imagePullPolicy: IfNotPresent
+          name: litellm
+          ports:
+            - containerPort: 4000
+              name: http
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/liveliness
+              port: 4000
+              scheme: HTTP
+            periodSeconds: 15
+            successThreshold: 1
+            timeoutSeconds: 1
+          resources:
+            limits:
+              memory: '{{ .Values.resources.litellm.limits.memory }}'
+              cpu: '{{ .Values.resources.litellm.limits.cpu }}'
+            requests:
+              cpu: '{{ .Values.resources.litellm.requests.cpu }}'
+              memory: '{{ .Values.resources.litellm.requests.memory }}'
+          startupProbe:
+            failureThreshold: 30
+            httpGet:
+              path: /health/liveliness
+              port: 4000
+              scheme: HTTP
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+            - mountPath: /app/setup
+              name: litellm-mcp-specs
+              readOnly: true
+            - mountPath: /app/config.yaml
+              name: litellm-config
+              readOnly: true
+              subPath: config.yaml
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - configMap:
+            defaultMode: 420
+            name: askgov-litellm-mcp-specs
+          name: litellm-mcp-specs
+        - configMap:
+            defaultMode: 420
+            name: askgov-litellm-config
+          name: litellm-config

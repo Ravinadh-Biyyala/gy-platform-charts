@@ -1,0 +1,62 @@
+apiVersion: v1
+data:
+  config.yaml: |
+    # LiteLLM proxy: the single exit point for every AskGov model call and the MCP gateway in
+    # front of the MyGuyana portal API. Reviewed and versioned here (STORE_MODEL_IN_DB=False),
+    # so a model, provider or tool change is a change to this file, not a click in the UI.
+    # "os.environ/NAME" values are read from the container environment (docker-compose.yml <- compose.env).
+
+    # -- models ------------------------------------------------------------------------------------
+    # The AskGov API asks for these fixed names (LLM_MODEL / MEMORY_LLM_MODEL / EMBEDDING_MODEL);
+    # which provider and model answers is decided here. For a self-hosted or other
+    # OpenAI-compatible endpoint, use model "openai/<name>" and add "api_base: <url>".
+    model_list:
+      - model_name: askgov-chat
+        litellm_params:
+          model: os.environ/ASKGOV_CHAT_MODEL
+          api_key: os.environ/ASKGOV_CHAT_API_KEY
+        model_info:
+          mode: chat
+
+      # Memory extraction in the Celery worker (JSON answers, low reasoning effort).
+      - model_name: askgov-memory
+        litellm_params:
+          model: os.environ/ASKGOV_MEMORY_MODEL
+          api_key: os.environ/ASKGOV_MEMORY_API_KEY
+        model_info:
+          mode: chat
+
+      # Must honour `dimensions` (the API sends EMBEDDING_DIMS, 1024).
+      - model_name: askgov-embedding
+        litellm_params:
+          model: os.environ/ASKGOV_EMBEDDING_MODEL
+          api_key: os.environ/ASKGOV_EMBEDDING_API_KEY
+          # LiteLLM passes `dimensions` on to openai/... models only if their name has
+          # "text-embedding-3"; otherwise drop_params removes it without a word, and a model such as
+          # qwen3-embedding-8b answers with all 4096 dimensions, which Mem0's vector(1024) column refuses.
+          allowed_openai_params: ["dimensions"]
+        model_info:
+          mode: embedding
+
+    # -- MCP: the MyGuyana portal API as tools ---------------------------------------------------
+    # Same server as the dev gateway (name, spec, forwarded header, tool allowlist). The API base
+    # URL is the spec's servers[0].url, so production mounts a spec that points at the production
+    # portal (MYGUYANA_OPENAPI_SPEC in compose.env). The AskGov API connects to /mcp/MyGuyanaAPI.
+    litellm_settings:
+      # A trace of every model call (model, tokens, cost, latency) to the self-hosted Langfuse, over
+      # OTLP: LANGFUSE_OTEL_HOST + /api/public/otel with LANGFUSE_PUBLIC_KEY / _SECRET_KEY. Without
+      # LANGFUSE_OTEL_HOST it would send them to Langfuse's US cloud, so docker-compose.yml always sets it.
+      callbacks: ["arize_phoenix"]
+      # Prompts and answers stay out of the traces: nothing redacts PII on the way to Langfuse any
+      # more. Turn this off only once the DPIA allows citizen messages in the traces.
+      turn_off_message_logging: true
+      # Provider-specific parameters a model does not support are dropped instead of failing.
+      drop_params: true
+      request_timeout: 600
+
+    general_settings:
+      master_key: os.environ/LITELLM_MASTER_KEY
+      database_url: os.environ/DATABASE_URL
+kind: ConfigMap
+metadata:
+  name: askgov-litellm-config
