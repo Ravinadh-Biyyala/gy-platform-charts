@@ -1,0 +1,48 @@
+apiVersion: v1
+data:
+  782-4940-1825.json: |
+    {
+      "_note": "ASRID sandbox record, captured from POST /ASRIDExternalAPI/getRecordInformation. Used only when EID_REGISTRY_MODE=mock, so the onboarding journey is walkable without reaching 10.10.20.70. The real response carries `biometricData` with a ~50KB base64 face and a ~11KB signature; both are reduced to markers here: the real response carries ~60KB of base64 that nothing in this platform compares, and committing a real person's face to a git repository would be indefensible even for a test record.",
+      "responseCode": 0,
+      "responseMessage": "Success",
+      "person": {
+        "name": "SHIVANI",
+        "middlename": "",
+        "lastname": "SINGH",
+        "othernames": "",
+        "dob": "31/08/2000",
+        "age": 26,
+        "nationality": "GUYANA",
+        "sex": "Female"
+      },
+      "contactInfo": {
+        "phoneNumber": "",
+        "celphone": "(592) 650-6785",
+        "Address1": "LOT 65 JOHN STREET",
+        "Address2": "CORENTYNE BERBICE",
+        "Region": "REGION 06",
+        "Village": "PORT MOURANT"
+      },
+      "relatedInfo": {
+        "GUIN": "782-4940-1825",
+        "isDocumentValid": true,
+        "CAN": "31332",
+        "DCN": "I00001314",
+        "ChipSerialNumber": "2336B20F9E6EBBA1",
+        "MRZLine1": "MRZLINE1",
+        "MRZLine2": "MRZLINE2",
+        "MRZLine3": "MRZLINE3",
+        "dateOfExpiry": "31/08/2035",
+        "issuanceDate": "03/07/2026",
+        "applicationNumber": "000000822"
+      },
+      "biometricData": {
+        "face": "SPECIMEN-FACE-ON-RECORD",
+        "signature": "SPECIMEN-SIGNATURE-ON-RECORD"
+      }
+    }
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/environment: dev
+  name: onecitizen-eid-fixture

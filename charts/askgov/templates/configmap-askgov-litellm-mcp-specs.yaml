@@ -1,0 +1,2378 @@
+apiVersion: v1
+data:
+  kodi-knowledge.openapi.json: |
+    {
+      "openapi": "3.0.3",
+      "info": {
+        "title": "KODI knowledge base (AskGov agent tools)",
+        "version": "1.0.0",
+        "description": "The part of KODI's API the AskGov agent may call: searching the government knowledge base\n(policies, citizen guides, procedures). Intended for LiteLLM \"MCP from OpenAPI\": each\noperationId becomes one MCP tool.\n\nAUTHENTICATION\nEvery call carries a KODI service token as `Authorization: Bearer <token>`: AskGov's own\nservice account, obtained by the AskGov API with client credentials at KODI's\n`POST /v1/auth/token` and forwarded by LiteLLM unchanged. It is never the citizen's token, and\nthe knowledge base holds no citizen data.\n\nERRORS\nRFC 9457 problem details: {type, title, status, code, detail, request_id}.\n  401 the service token expired or is invalid (the API fetches a new one).\n  404 an organization outside the service account's scope.\n  422 a parameter is not valid (`detail` says which).\n  429 over the account's rate limit."
+      },
+      "servers": [
+        {
+          "url": "https://kodi.invalid",
+          "description": "Placeholder: LiteLLM calls the KodiKnowledge server's url (KODI_BASE_URL) instead"
+        }
+      ],
+      "security": [
+        {
+          "bearerAuth": []
+        }
+      ],
+      "paths": {
+        "/v1/knowledge/search": {
+          "get": {
+            "tags": ["Knowledge"],
+            "operationId": "search_knowledge",
+            "summary": "Search the official government knowledge base",
+            "description": "Finds passages in the official knowledge base of Guyana's government agencies (citizen guides, policies, procedures, fees, required documents, office locations), most relevant first.\n\nUse it for any question about how a government service works, what it needs or costs, or what a rule or policy says, before answering from memory. Ask in plain words, with the key terms of the question (e.g. \"transfer vehicle ownership documents required\"). If nothing relevant comes back, say the knowledge base does not cover it rather than guessing.\n\nEach result has `text` (the passage), `title` (the source document), `kind` (e.g. policy), `score` (relevance, 0 to 1) and `organization`. Answer from the passages and name the source document's title. A passage can be cut mid-sentence and may contain \"OPEN\" notes about unresolved questions: do not present those as settled rules.",
+            "parameters": [
+              {
+                "name": "q",
+                "in": "query",
+                "required": true,
+                "description": "What to look for, in plain words.",
+                "schema": {"type": "string", "minLength": 1, "maxLength": 2000}
+              },
+              {
+                "name": "k",
+                "in": "query",
+                "required": false,
+                "description": "How many passages to return (default 6).",
+                "schema": {"type": "integer", "minimum": 1, "maximum": 10, "default": 6}
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "Passages, most relevant first.",
+                "content": {
+                  "application/json": {
+                    "schema": {"$ref": "#/components/schemas/KnowledgeSearchResult"}
+                  }
+                }
+              },
+              "401": {"$ref": "#/components/responses/Problem"},
+              "422": {"$ref": "#/components/responses/Problem"},
+              "429": {"$ref": "#/components/responses/Problem"}
+            }
+          }
+        }
+      },
+      "components": {
+        "securitySchemes": {
+          "bearerAuth": {
+            "type": "http",
+            "scheme": "bearer",
+            "description": "A KODI service token from POST /v1/auth/token (client credentials, one hour)."
+          }
+        },
+        "responses": {
+          "Problem": {
+            "description": "RFC 9457 problem details.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {"type": "string"},
+                    "title": {"type": "string"},
+                    "status": {"type": "integer"},
+                    "code": {"type": "string"},
+                    "detail": {"type": "string"},
+                    "request_id": {"type": "string"}
+                  }
+                }
+              }
+            }
+          }
+        },
+        "schemas": {
+          "KnowledgeSearchResult": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {"type": "string", "description": "The passage."},
+                    "title": {"type": "string", "description": "The source document."},
+                    "kind": {"type": "string", "description": "e.g. policy"},
+                    "item_id": {"type": "integer"},
+                    "chunk_index": {"type": "integer"},
+                    "score": {"type": "number", "description": "Relevance, 0 to 1."},
+                    "organization": {
+                      "type": "object",
+                      "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  myguyana.openapi.json: |
+    {
+      "openapi": "3.0.3",
+      "info": {
+        "title": "MyGuyana Citizen API (AskGov agent tools)",
+        "version": "1.1.0",
+        "description": "The subset of the MyGuyana platform API that the AskGov agent may call on\nbehalf of the signed-in citizen. Intended for LiteLLM \"MCP from OpenAPI\":\neach operationId becomes one MCP tool.\n\nAUTHENTICATION\nEvery call carries the citizen's own portal access token as\n`Authorization: Bearer <token>` - the Keycloak realm's RS256 access token the\nportal hands out at sign-in, the same one the frontend sends to the agent (client\n`citizen-portal`, `typ: \"Bearer\"`, valid 30 minutes).\nThe API scopes every read and write to the token's subject, so a tool can only\never see or change the caller's own data. Never put a user id, e-ID or GUIN in a\nrequest to identify the citizen; the token already does that.\n\nPublic endpoints also accept the token, but an expired or invalid token is\nrefused with 401 even there, so the token must be current.\n\nERRORS (all non-2xx answers)\n  {\"error\": {\"code\", \"message\", \"details\", \"reasonCode\", \"requestId\", \"timestamp\"}}\n  401 UNAUTHENTICATED / TOKEN_EXPIRED - the session lapsed; the citizen must sign in again.\n  403 STEP_UP_REQUIRED - the citizen's identity assurance is too low for this action;\n      tell them to verify their identity in the portal.\n  403 CONFIRMATION_REQUIRED - the action needs a one-time code the citizen enters in\n      the portal; the agent cannot complete it. Tell them to finish it on the page.\n  404 NOT_FOUND, 409 CONFLICT / DUPLICATE, 422 BUSINESS_RULE_VIOLATION,\n  503 (a downstream register is unavailable; details.reasonCode says which).\n\nSOURCE\nThe MyGuyana API as of the v5 Postman collection (2026-11-24). The GRO register searches are gone: GRO checks every\napplication itself and nothing is read from its register.\n\nAGENT RULES\nThe assistant proposes and the citizen confirms. It never submits an application,\nmoves money or files a legal record; those endpoints are deliberately not in this\nspec. The only writes here are draft saves and the citizen's own profile, and they\nmust only be called after the citizen has confirmed the exact values.\n"
+      },
+      "servers": [
+        {
+          "url": "https://onecitizendev.portal.gov.gy/api/v1",
+          "description": "oneCitizen dev"
+        }
+      ],
+      "security": [
+        {
+          "bearerAuth": []
+        }
+      ],
+      "tags": [
+        {
+          "name": "Profile"
+        },
+        {
+          "name": "Home"
+        },
+        {
+          "name": "Catalogue"
+        },
+        {
+          "name": "Reference"
+        },
+        {
+          "name": "Applications"
+        },
+        {
+          "name": "Vault"
+        },
+        {
+          "name": "Wallet"
+        },
+        {
+          "name": "Records"
+        },
+        {
+          "name": "Cash Grant"
+        },
+        {
+          "name": "Appointments"
+        },
+        {
+          "name": "NIS"
+        },
+        {
+          "name": "MPS"
+        },
+        {
+          "name": "GDB"
+        },
+        {
+          "name": "GovConnect"
+        },
+        {
+          "name": "CH&PA"
+        },
+        {
+          "name": "e-ID"
+        }
+      ],
+      "paths": {
+        "/me": {
+          "get": {
+            "tags": [
+              "Profile"
+            ],
+            "operationId": "get_my_profile",
+            "summary": "Get the signed-in citizen's account and profile",
+            "description": "Returns the citizen's account (id, name, email) and saved profile fields (dob, gender, address, phone, parentage, employment, next of kin, ...). Call this before filling any form so answers come from the record rather than from guesses, and before update_my_profile to see current values.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          },
+          "patch": {
+            "tags": [
+              "Profile"
+            ],
+            "operationId": "update_my_profile",
+            "summary": "Update fields on the citizen's own profile",
+            "description": "Saves profile fields for the signed-in citizen. ONLY call this after the citizen has explicitly confirmed the exact new values in the conversation. Send only the fields that change; omitted fields are left as they are. The email address cannot be changed here. Dates are YYYY-MM-DD.",
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "description": "At least one field is required.",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "Full name as it should appear on the account. Cannot be blank."
+                      },
+                      "title": {
+                        "type": "string",
+                        "description": "e.g. Mr, Mrs, Ms, Dr"
+                      },
+                      "surname": {
+                        "type": "string"
+                      },
+                      "givenNames": {
+                        "type": "string"
+                      },
+                      "otherNames": {
+                        "type": "string"
+                      },
+                      "dob": {
+                        "type": "string",
+                        "description": "Date of birth, YYYY-MM-DD"
+                      },
+                      "gender": {
+                        "type": "string"
+                      },
+                      "nationalId": {
+                        "type": "string"
+                      },
+                      "tin": {
+                        "type": "string",
+                        "description": "Taxpayer identification number"
+                      },
+                      "occupation": {
+                        "type": "string"
+                      },
+                      "maritalStatus": {
+                        "type": "string"
+                      },
+                      "placeOfBirth": {
+                        "type": "string"
+                      },
+                      "countryOfBirth": {
+                        "type": "string"
+                      },
+                      "mothersMaidenName": {
+                        "type": "string"
+                      },
+                      "fathersName": {
+                        "type": "string"
+                      },
+                      "fathersBirthplace": {
+                        "type": "string"
+                      },
+                      "mothersName": {
+                        "type": "string"
+                      },
+                      "mothersBirthplace": {
+                        "type": "string"
+                      },
+                      "presentNationality": {
+                        "type": "string"
+                      },
+                      "nationalityAtBirth": {
+                        "type": "string"
+                      },
+                      "citizenshipBy": {
+                        "type": "string",
+                        "description": "e.g. birth, descent, registration, naturalisation"
+                      },
+                      "height": {
+                        "type": "string"
+                      },
+                      "eyeColour": {
+                        "type": "string"
+                      },
+                      "complexion": {
+                        "type": "string"
+                      },
+                      "bloodGroup": {
+                        "type": "string"
+                      },
+                      "organDonor": {
+                        "type": "string"
+                      },
+                      "phone": {
+                        "type": "string",
+                        "description": "Phone number, e.g. +5926110001"
+                      },
+                      "lot": {
+                        "type": "string"
+                      },
+                      "street": {
+                        "type": "string"
+                      },
+                      "village": {
+                        "type": "string"
+                      },
+                      "region": {
+                        "type": "string",
+                        "description": "Administrative region (see list_regions)"
+                      },
+                      "mailingAddress": {
+                        "type": "string"
+                      },
+                      "employmentStatus": {
+                        "type": "string"
+                      },
+                      "employerName": {
+                        "type": "string"
+                      },
+                      "employerAddress": {
+                        "type": "string"
+                      },
+                      "monthlySalary": {
+                        "type": "string"
+                      },
+                      "sourceOfIncome": {
+                        "type": "string"
+                      },
+                      "householdSize": {
+                        "type": "string"
+                      },
+                      "dependents": {
+                        "type": "string"
+                      },
+                      "payoutChannel": {
+                        "type": "string"
+                      },
+                      "bankName": {
+                        "type": "string"
+                      },
+                      "bankBranch": {
+                        "type": "string"
+                      },
+                      "accountReference": {
+                        "type": "string",
+                        "description": "A recognisable reference only - never a full account number"
+                      },
+                      "nextOfKin": {
+                        "type": "string"
+                      },
+                      "nextOfKinRelationship": {
+                        "type": "string"
+                      },
+                      "nextOfKinPhone": {
+                        "type": "string"
+                      },
+                      "emergencyName": {
+                        "type": "string"
+                      },
+                      "emergencyRelationship": {
+                        "type": "string"
+                      },
+                      "emergencyPhone": {
+                        "type": "string"
+                      },
+                      "emergencyAddress": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "400": {
+                "$ref": "#/components/responses/Error"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/me/identity": {
+          "get": {
+            "tags": [
+              "Profile"
+            ],
+            "operationId": "get_my_identity",
+            "summary": "Get the citizen's verified e-ID facts and assurance level",
+            "description": "Returns the identity facts proven at enrolment and the identity level (unverified / citizen / eid, i.e. assurance 1 / 2 / 3). Level 2 or higher is needed to submit applications, upload documents or add bank accounts, so check this before suggesting those actions.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/home": {
+          "get": {
+            "tags": [
+              "Home"
+            ],
+            "operationId": "get_home_overview",
+            "summary": "Get the citizen's home dashboard",
+            "description": "The composed home screen: connected agencies, items needing attention, application counts and suggested services. A good first call for \"what do I need to do?\" or \"what is the status of my stuff?\".",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/agencies/attention": {
+          "get": {
+            "tags": [
+              "Home"
+            ],
+            "operationId": "list_attention_items",
+            "summary": "List items that need the citizen's attention",
+            "description": "The \"Needs your attention\" feed - open alerts from government agencies for this citizen.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/notifications": {
+          "get": {
+            "tags": [
+              "Home"
+            ],
+            "operationId": "list_notifications",
+            "summary": "List the citizen's notifications",
+            "parameters": [
+              {
+                "name": "unread",
+                "in": "query",
+                "required": false,
+                "description": "Pass true to return only unread notifications.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/catalogue/search": {
+          "get": {
+            "tags": [
+              "Catalogue"
+            ],
+            "operationId": "search_catalogue",
+            "summary": "Free-text search of government services",
+            "description": "Searches the ministry / agency / service tree by keyword. Results use catalogue ids (e.g. \"birth-cert\") - read one with get_catalogue_service. These ids are NOT the svc_* ids that applications and drafts use; for those, use list_services / get_service_details.",
+            "security": [],
+            "parameters": [
+              {
+                "name": "q",
+                "in": "query",
+                "required": true,
+                "description": "Search text, e.g. \"birth certificate\", \"passport\", \"cash grant\".",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/catalogue/services/{catalogueServiceId}": {
+          "get": {
+            "tags": [
+              "Catalogue"
+            ],
+            "operationId": "get_catalogue_service",
+            "summary": "Get one service from the ministry/agency catalogue",
+            "description": "Takes a catalogue id from search_catalogue (e.g. \"birth-cert\"), not a svc_* id.",
+            "security": [],
+            "parameters": [
+              {
+                "name": "catalogueServiceId",
+                "in": "path",
+                "required": true,
+                "description": "Catalogue service id from search_catalogue, e.g. birth-cert, death-cert, marriage-cert.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/service-catalogue/groups": {
+          "get": {
+            "tags": [
+              "Catalogue"
+            ],
+            "operationId": "list_service_groups",
+            "summary": "List the families services are grouped into",
+            "description": "Group codes returned here can be passed as `group` to list_services.",
+            "security": [],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/service-catalogue/services": {
+          "get": {
+            "tags": [
+              "Catalogue"
+            ],
+            "operationId": "list_services",
+            "summary": "List every active service that can be applied for online",
+            "description": "Summaries of the services the application engine runs, with their svc_* ids and slugs. Use those ids with get_service_details, get_application_draft and save_application_draft.",
+            "security": [],
+            "parameters": [
+              {
+                "name": "group",
+                "in": "query",
+                "required": false,
+                "description": "Only services in this group (a code from list_service_groups).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "agency",
+                "in": "query",
+                "required": false,
+                "description": "Only services run by this agency code, e.g. GRO, MOF.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/service-catalogue/services/{serviceId}": {
+          "get": {
+            "tags": [
+              "Catalogue"
+            ],
+            "operationId": "get_service_details",
+            "summary": "Get one service in full - its form, fees, documents and eligibility",
+            "description": "The complete definition of a service: form steps and fields (with their field names and validation rules), required documents, prerequisites, fees and timeframes. Also returns whether THIS citizen is eligible and what they have already started or filed for it. Read this before helping a citizen fill in or save a form, so the field names you use match the form.",
+            "security": [],
+            "parameters": [
+              {
+                "name": "serviceId",
+                "in": "path",
+                "required": true,
+                "description": "A svc_* id or slug from list_services, e.g. svc_gro_birth or birth-certificate.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/service-catalogue/services/{serviceId}/validate": {
+          "post": {
+            "tags": [
+              "Catalogue"
+            ],
+            "operationId": "validate_service_form",
+            "summary": "Check form answers against the service's rules without submitting",
+            "description": "Dry-run of the server's own submission validation. Nothing is created or saved. A 200 means the form passes; a 400 lists each failing field in error.details as {field, issue}. Use it to tell the citizen what is still missing before they submit in the portal.",
+            "security": [],
+            "parameters": [
+              {
+                "name": "serviceId",
+                "in": "path",
+                "required": true,
+                "description": "A svc_* id or slug from list_services, e.g. svc_gro_birth or birth-certificate.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "required": [
+                      "form"
+                    ],
+                    "properties": {
+                      "form": {
+                        "type": "object",
+                        "description": "Field values keyed by the field names from get_service_details. Required.",
+                        "additionalProperties": true
+                      },
+                      "documents": {
+                        "type": "object",
+                        "description": "Optional. Document slots keyed by field name, each {type} - also checked when present.",
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "400": {
+                "$ref": "#/components/responses/Error"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/reference/regions": {
+          "get": {
+            "tags": [
+              "Reference"
+            ],
+            "operationId": "list_regions",
+            "summary": "List Guyana's administrative regions (1-10)",
+            "security": [],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/reference/fee-schedules": {
+          "get": {
+            "tags": [
+              "Reference"
+            ],
+            "operationId": "get_fee_schedules",
+            "summary": "List government service fees",
+            "security": [],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/reference/document-types": {
+          "get": {
+            "tags": [
+              "Reference"
+            ],
+            "operationId": "list_document_types",
+            "summary": "List the document types the platform recognises",
+            "security": [],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/reference/civil-registration": {
+          "get": {
+            "tags": [
+              "Reference"
+            ],
+            "operationId": "get_civil_registration_reference",
+            "summary": "Get GRO civil-registration reference data",
+            "description": "Guidance and code lists for births, deaths and marriages, grouped by record type.",
+            "security": [],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/reference/help": {
+          "get": {
+            "tags": [
+              "Reference"
+            ],
+            "operationId": "get_help_contacts",
+            "summary": "Get helpdesk, agency phone numbers, service centres and FAQ",
+            "security": [],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/reference/code-lists": {
+          "get": {
+            "tags": [
+              "Reference"
+            ],
+            "operationId": "get_code_lists",
+            "summary": "Get the value lists form fields use (e.g. blood groups, marital status)",
+            "description": "With `name`, returns that one list as {items, total}. Without it, returns every list keyed by name.",
+            "security": [],
+            "parameters": [
+              {
+                "name": "name",
+                "in": "query",
+                "required": false,
+                "description": "One list name, e.g. bloodGroups. Omit to get all lists.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/applications": {
+          "get": {
+            "tags": [
+              "Applications"
+            ],
+            "operationId": "list_my_applications",
+            "summary": "List the citizen's submitted applications and their status",
+            "description": "Every application the citizen has filed (not the cash grant, which is in the MOF register - see get_cash_grant_status).",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/applications/{applicationId}": {
+          "get": {
+            "tags": [
+              "Applications"
+            ],
+            "operationId": "get_application",
+            "summary": "Get one of the citizen's applications",
+            "parameters": [
+              {
+                "name": "applicationId",
+                "in": "path",
+                "required": true,
+                "description": "Application id from list_my_applications.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/applications/{applicationId}/history": {
+          "get": {
+            "tags": [
+              "Applications"
+            ],
+            "operationId": "get_application_history",
+            "summary": "Get the status timeline of one application",
+            "description": "Every status change and review step, oldest first. Use to explain where an application is and why.",
+            "parameters": [
+              {
+                "name": "applicationId",
+                "in": "path",
+                "required": true,
+                "description": "Application id from list_my_applications.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/applications/drafts": {
+          "get": {
+            "tags": [
+              "Applications"
+            ],
+            "operationId": "list_my_drafts",
+            "summary": "List the citizen's unfinished application drafts",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/applications/drafts/{serviceId}": {
+          "get": {
+            "tags": [
+              "Applications"
+            ],
+            "operationId": "get_application_draft",
+            "summary": "Get the citizen's saved draft for one service",
+            "description": "Returns {\"draft\": null} when the citizen has not started this service yet - that is normal, not an error.",
+            "parameters": [
+              {
+                "name": "serviceId",
+                "in": "path",
+                "required": true,
+                "description": "A svc_* id or slug from list_services, e.g. svc_gro_birth or birth-certificate.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          },
+          "put": {
+            "tags": [
+              "Applications"
+            ],
+            "operationId": "save_application_draft",
+            "summary": "Save (create or update) the citizen's draft for one service",
+            "description": "Autosave for a service's application form. This does NOT submit anything; the citizen reviews and submits in the portal. Only call it after the citizen has agreed to the values. Top-level keys you omit are kept, but a `form` you send REPLACES the stored form - call get_application_draft first and send the merged form. Field names must match get_service_details.",
+            "parameters": [
+              {
+                "name": "serviceId",
+                "in": "path",
+                "required": true,
+                "description": "A svc_* id or slug from list_services, e.g. svc_gro_birth or birth-certificate.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "form": {
+                        "type": "object",
+                        "description": "The complete set of field values, keyed by field name.",
+                        "additionalProperties": true
+                      },
+                      "documents": {
+                        "type": "object",
+                        "description": "Document slots keyed by field name.",
+                        "additionalProperties": true
+                      },
+                      "activeStep": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Zero-based form step the citizen should resume on."
+                      },
+                      "prerequisites": {
+                        "type": "object",
+                        "description": "Keyed by prerequisite id, each {\"confirmed\": true, \"reference\": \"...\"}.",
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "400": {
+                "$ref": "#/components/responses/Error"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/documents": {
+          "get": {
+            "tags": [
+              "Vault"
+            ],
+            "operationId": "list_my_documents",
+            "summary": "List the documents in the citizen's Vault (metadata only)",
+            "description": "Names, types, status and expiry of the citizen's stored documents. No file contents.",
+            "parameters": [
+              {
+                "name": "applicationId",
+                "in": "query",
+                "required": false,
+                "description": "Only documents attached to this application.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "accepts",
+                "in": "query",
+                "required": false,
+                "description": "Comma-separated document type codes, e.g. NID,PASSPORT - only documents of these types.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/documents/{documentId}": {
+          "get": {
+            "tags": [
+              "Vault"
+            ],
+            "operationId": "get_document",
+            "summary": "Get one Vault document's metadata",
+            "parameters": [
+              {
+                "name": "documentId",
+                "in": "path",
+                "required": true,
+                "description": "Document id from list_my_documents.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/wallet/overview": {
+          "get": {
+            "tags": [
+              "Wallet"
+            ],
+            "operationId": "get_wallet_overview",
+            "summary": "Get the citizen's wallet - e-ID card, payments, bank accounts, payment preferences",
+            "description": "Read-only. Adding or removing bank accounts needs a one-time code in the portal and is not available to the agent.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/records/summary": {
+          "get": {
+            "tags": [
+              "Records"
+            ],
+            "operationId": "get_records_summary",
+            "summary": "Get counts across all of the citizen's personal records",
+            "description": "Counts for vehicles, properties, employment, family, payment methods, messages and businesses in one call.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/vehicles": {
+          "get": {
+            "tags": [
+              "Records"
+            ],
+            "operationId": "list_my_vehicles",
+            "summary": "List the citizen's vehicles",
+            "description": "Registration, make, model, year, colour, licence and insurance/fitness expiry dates.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/properties": {
+          "get": {
+            "tags": [
+              "Records"
+            ],
+            "operationId": "list_my_properties",
+            "summary": "List the citizen's properties",
+            "description": "Lot, street, village, region, tenure, title/transport number, valuation and rate account.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/employment": {
+          "get": {
+            "tags": [
+              "Records"
+            ],
+            "operationId": "list_my_employment",
+            "summary": "List the citizen's employment records",
+            "description": "Employer, position, dates, salary and NIS number; the current job comes first.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/family": {
+          "get": {
+            "tags": [
+              "Records"
+            ],
+            "operationId": "list_my_family_members",
+            "summary": "List the citizen's family members and dependants",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/wallet": {
+          "get": {
+            "tags": [
+              "Records"
+            ],
+            "operationId": "list_my_payment_methods",
+            "summary": "List the citizen's saved payment methods",
+            "description": "Recognition data only (kind, label, provider, last 4 digits). Different from get_wallet_overview.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/messages": {
+          "get": {
+            "tags": [
+              "Records"
+            ],
+            "operationId": "list_my_messages",
+            "summary": "List messages agencies have sent the citizen",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/business": {
+          "get": {
+            "tags": [
+              "Records"
+            ],
+            "operationId": "list_my_businesses",
+            "summary": "List businesses the citizen has registered",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/cash-grants/application": {
+          "get": {
+            "tags": [
+              "Cash Grant"
+            ],
+            "operationId": "get_cash_grant_application",
+            "summary": "Get the citizen's cash grant context - register profile, status and draft",
+            "description": "One call with everything about the citizen's MOF cash grant. If registerAvailable is false the MOF register is unreachable - nothing can be checked or saved until it is back; say so rather than guessing a status.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/cash-grants/application/status": {
+          "get": {
+            "tags": [
+              "Cash Grant"
+            ],
+            "operationId": "get_cash_grant_status",
+            "summary": "Get the citizen's cash grant status",
+            "description": "status is one of NONE, DRAFT, SUBMITTED, REGISTERED, UNKNOWN or a PAYMENT_* value; record.paymentStatus is \"Payment in Process\" or \"Cheque Uplifted\" when the register has a payment.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/cash-grants/me": {
+          "get": {
+            "tags": [
+              "Cash Grant"
+            ],
+            "operationId": "get_my_cash_grant_record",
+            "summary": "Check whether the citizen is on the MOF cash grant register",
+            "description": "Matched from the identity in the token. 404 means the citizen is not on the register.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/cash-grants/application/draft": {
+          "get": {
+            "tags": [
+              "Cash Grant"
+            ],
+            "operationId": "get_cash_grant_draft",
+            "summary": "Get the citizen's saved cash grant application draft",
+            "description": "404 means no draft has been started.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          },
+          "put": {
+            "tags": [
+              "Cash Grant"
+            ],
+            "operationId": "save_cash_grant_draft",
+            "summary": "Save the citizen's cash grant application draft",
+            "description": "Autosave only - this does NOT submit; the citizen submits in the portal. Call only after the citizen has confirmed the values. Read the current draft first and send the complete form. Use the cash grant reference tools for bank, branch, account type, region and village values.",
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "form": {
+                        "type": "object",
+                        "description": "The complete cash grant form.",
+                        "additionalProperties": true,
+                        "properties": {
+                          "paymentMethod": {
+                            "type": "string",
+                            "description": "How the grant is paid, e.g. bank"
+                          },
+                          "bank": {
+                            "type": "string",
+                            "description": "A bank from list_cash_grant_banks"
+                          },
+                          "bankBranch": {
+                            "type": "string",
+                            "description": "A branch from list_cash_grant_bank_branches"
+                          },
+                          "accountType": {
+                            "type": "string",
+                            "description": "A value from list_cash_grant_account_types, e.g. Savings"
+                          },
+                          "accountOwnership": {
+                            "type": "string",
+                            "description": "e.g. My Account Only"
+                          },
+                          "nameOnAccount": {
+                            "type": "string"
+                          },
+                          "accountNumber": {
+                            "type": "string"
+                          },
+                          "confirmAccountNumber": {
+                            "type": "string",
+                            "description": "Must equal accountNumber"
+                          },
+                          "addressLine1": {
+                            "type": "string"
+                          },
+                          "addressLine2": {
+                            "type": "string"
+                          },
+                          "region": {
+                            "type": "string",
+                            "description": "A region from list_cash_grant_regions"
+                          },
+                          "village": {
+                            "type": "string",
+                            "description": "A village from list_cash_grant_villages"
+                          },
+                          "phone": {
+                            "type": "string",
+                            "description": "e.g. +5926110001"
+                          }
+                        }
+                      },
+                      "activeStep": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Zero-based form step to resume on."
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "400": {
+                "$ref": "#/components/responses/Error"
+              },
+              "503": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/cash-grants/application/validate": {
+          "post": {
+            "tags": [
+              "Cash Grant"
+            ],
+            "operationId": "validate_cash_grant_form",
+            "summary": "Check a cash grant form without submitting it",
+            "description": "Dry run; nothing is saved. A 400 lists what is missing or wrong in error.details.",
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "required": [
+                      "form"
+                    ],
+                    "properties": {
+                      "form": {
+                        "type": "object",
+                        "description": "The cash grant form, same fields as save_cash_grant_draft. Required.",
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "400": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/cash-grants/reference/banks": {
+          "get": {
+            "tags": [
+              "Cash Grant"
+            ],
+            "operationId": "list_cash_grant_banks",
+            "summary": "List banks the cash grant can be paid into",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/cash-grants/reference/banks/{bank}/branches": {
+          "get": {
+            "tags": [
+              "Cash Grant"
+            ],
+            "operationId": "list_cash_grant_bank_branches",
+            "summary": "List the branches of one bank",
+            "parameters": [
+              {
+                "name": "bank",
+                "in": "path",
+                "required": true,
+                "description": "The bank exactly as returned by list_cash_grant_banks.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/cash-grants/reference/regions": {
+          "get": {
+            "tags": [
+              "Cash Grant"
+            ],
+            "operationId": "list_cash_grant_regions",
+            "summary": "List regions for the cash grant address",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/cash-grants/reference/regions/{region}/villages": {
+          "get": {
+            "tags": [
+              "Cash Grant"
+            ],
+            "operationId": "list_cash_grant_villages",
+            "summary": "List the villages in one region",
+            "parameters": [
+              {
+                "name": "region",
+                "in": "path",
+                "required": true,
+                "description": "The region exactly as returned by list_cash_grant_regions.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/cash-grants/reference/account-types": {
+          "get": {
+            "tags": [
+              "Cash Grant"
+            ],
+            "operationId": "list_cash_grant_account_types",
+            "summary": "List bank account types accepted for the cash grant",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/appointments/offices": {
+          "get": {
+            "tags": [
+              "Appointments"
+            ],
+            "operationId": "list_appointment_offices",
+            "summary": "List government offices that take appointments",
+            "description": "Each office has a `code` (e.g. gro-georgetown, cipo-georgetown) used by get_appointment_slots.",
+            "security": [],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              }
+            }
+          }
+        },
+        "/appointments/slots": {
+          "get": {
+            "tags": [
+              "Appointments"
+            ],
+            "operationId": "get_appointment_slots",
+            "summary": "Get appointment availability at one office on one date",
+            "description": "30-minute slots from 8:00 AM to 4:00 PM, each with available true/false. Offices are closed at weekends (closed: true). Booking is done by the citizen in the portal.",
+            "parameters": [
+              {
+                "name": "office",
+                "in": "query",
+                "required": true,
+                "description": "Office code from list_appointment_offices, e.g. gro-georgetown.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "date",
+                "in": "query",
+                "required": true,
+                "description": "Date, YYYY-MM-DD.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "400": {
+                "$ref": "#/components/responses/Error"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/appointments": {
+          "get": {
+            "tags": [
+              "Appointments"
+            ],
+            "operationId": "list_my_appointments",
+            "summary": "List the citizen's booked appointments, newest first",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/List"
+              },
+              "401": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/appointments/{appointmentId}": {
+          "get": {
+            "tags": [
+              "Appointments"
+            ],
+            "operationId": "get_appointment",
+            "summary": "Get one of the citizen's appointments",
+            "parameters": [
+              {
+                "name": "appointmentId",
+                "in": "path",
+                "required": true,
+                "description": "Appointment id from list_my_appointments.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/me/ids": {
+          "get": {
+            "tags": [
+              "Profile"
+            ],
+            "operationId": "get_my_id_numbers",
+            "summary": "Get the citizen's saved ID numbers",
+            "description": "National ID, passport number and expiry, TIN and NIS number as the citizen saved them after sign-up, `missing` (what the profile still lacks) and `complete`. Changing them is done in the portal.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/me/contact": {
+          "get": {
+            "tags": [
+              "Profile"
+            ],
+            "operationId": "get_my_contact_details",
+            "summary": "Get the citizen's email and mobile on file",
+            "description": "The one email and mobile every code, receipt and notice goes to, whether each is verified, and which channels can carry a code now. Changing them needs a one-time code in the portal.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/me/family": {
+          "get": {
+            "tags": [
+              "Profile"
+            ],
+            "operationId": "get_my_declared_family",
+            "summary": "Get the family the citizen declared, and whose certificates it opens",
+            "description": "`family` (null until declared): marital status and relatives. `entitled`: the people whose birth and death certificates the citizen may request, each with `relation`; `rules`: the policy. Use it before suggesting a GRO application for someone else.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/me/applications": {
+          "get": {
+            "tags": [
+              "Applications"
+            ],
+            "operationId": "list_all_my_applications",
+            "summary": "List everything the citizen has applied for, in any service",
+            "description": "One list across services, keyed by the citizen's e-ID: the portal's own applications (GRO certificates and others), CH&PA planning, GovConnect appointments and the MOF cash grant. Each item has `source`, `sourceRef`, current `status` and a `link`; `sources` says which services answered. Prefer this for questions like 'what have I applied for'.",
+            "parameters": [
+              {
+                "name": "refresh",
+                "in": "query",
+                "required": false,
+                "description": "false lists what is on file without asking each service again (faster).",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/me/applications/{entryId}": {
+          "get": {
+            "tags": [
+              "Applications"
+            ],
+            "operationId": "get_any_application",
+            "summary": "Get one entry of list_all_my_applications",
+            "description": "404 unless it is under the citizen's own e-ID.",
+            "parameters": [
+              {
+                "name": "entryId",
+                "in": "path",
+                "required": true,
+                "description": "Entry id from list_all_my_applications.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/dashboard/reminders": {
+          "get": {
+            "tags": [
+              "Home"
+            ],
+            "operationId": "get_my_reminders",
+            "summary": "Get the citizen's reminders",
+            "description": "What the citizen should do next across their services (renewals, documents to send, payments due).",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/dashboard/deadlines": {
+          "get": {
+            "tags": [
+              "Home"
+            ],
+            "operationId": "get_my_deadlines",
+            "summary": "Get the citizen's upcoming deadlines",
+            "description": "Dates by which something is due.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/nis/overview": {
+          "get": {
+            "tags": [
+              "NIS"
+            ],
+            "operationId": "get_nis_overview",
+            "summary": "Get the citizen's National Insurance overview",
+            "description": "Linked: the registration, a contributions summary and the latest months. Not linked: `linked: false` (the citizen links their NIS number in the portal). `available: false` when NIS is switched off.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/nis/contributions": {
+          "get": {
+            "tags": [
+              "NIS"
+            ],
+            "operationId": "list_nis_contributions",
+            "summary": "List the citizen's NIS contributions",
+            "description": "Month by month, from NIS. 409 when no NIS record is linked yet.",
+            "parameters": [
+              {
+                "name": "page",
+                "in": "query",
+                "required": false,
+                "description": "Page number, from 1.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              {
+                "name": "pageSize",
+                "in": "query",
+                "required": false,
+                "description": "Rows per page, e.g. 25.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              {
+                "name": "sort",
+                "in": "query",
+                "required": false,
+                "description": "newest or oldest.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "newest",
+                    "oldest"
+                  ]
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "409": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/nis/payments": {
+          "get": {
+            "tags": [
+              "NIS"
+            ],
+            "operationId": "list_nis_payments",
+            "summary": "List the benefit payments NIS made to the citizen",
+            "description": "409 when no NIS record is linked yet.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "409": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/nis/missing-months": {
+          "get": {
+            "tags": [
+              "NIS"
+            ],
+            "operationId": "list_nis_missing_months",
+            "summary": "List months with no NIS contribution recorded",
+            "description": "Gaps in the contribution record the citizen may raise with their employer or NIS. 409 when not linked.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "409": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/nis/registrations": {
+          "get": {
+            "tags": [
+              "NIS"
+            ],
+            "operationId": "list_my_nis_registrations",
+            "summary": "List the NIS registrations the citizen tracks",
+            "description": "Each reference with NIS's live status (UNDER_REVIEW, PENDING_DOCUMENTS, APPROVED, REJECTED, CLOSED ...) or why it cannot be read.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/mps/scholarships": {
+          "get": {
+            "tags": [
+              "MPS"
+            ],
+            "operationId": "list_my_scholarships",
+            "summary": "List the citizen's own MPS scholarship applications and awards",
+            "description": "Applications, drafts and awards from the Ministry of the Public Service. `account`: linked | none | unavailable. Not the public catalogue.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/mps/scholarships/{publicId}": {
+          "get": {
+            "tags": [
+              "MPS"
+            ],
+            "operationId": "get_scholarship",
+            "summary": "Get one MPS scholarship",
+            "parameters": [
+              {
+                "name": "publicId",
+                "in": "path",
+                "required": true,
+                "description": "Scholarship id from list_my_scholarships.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/mps/open-count": {
+          "get": {
+            "tags": [
+              "MPS"
+            ],
+            "operationId": "get_open_scholarship_count",
+            "summary": "How many MPS scholarships take applications now",
+            "description": "`count` (null when MPS cannot be reached) and `portalUrl`, where the citizen applies. Not the citizen's data.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/gdb/loans": {
+          "get": {
+            "tags": [
+              "GDB"
+            ],
+            "operationId": "list_my_gdb_loans",
+            "summary": "List the citizen's Guyana Development Bank loan applications",
+            "description": "Found by the citizen's e-ID, National ID or passport. Each: product, status, stage, amount requested, term, monthly repayment, and the `informationRequests` GDB raised (open ones are answered on the GDB portal, `portalUrl`). `account`: linked | none | unavailable.",
+            "parameters": [
+              {
+                "name": "fresh",
+                "in": "query",
+                "required": false,
+                "description": "1 asks GDB again instead of reusing the last 60 seconds' answer.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/gdb/loans/{applicationId}": {
+          "get": {
+            "tags": [
+              "GDB"
+            ],
+            "operationId": "get_gdb_loan",
+            "summary": "Get one of the citizen's GDB loan applications",
+            "description": "404 for a reference that is not theirs; 503 when GDB cannot be read.",
+            "parameters": [
+              {
+                "name": "applicationId",
+                "in": "path",
+                "required": true,
+                "description": "GDB reference (ACC-LOAP-...) from list_my_gdb_loans.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              },
+              "503": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/booking/catalogue": {
+          "get": {
+            "tags": [
+              "GovConnect"
+            ],
+            "operationId": "list_govconnect_services",
+            "summary": "List the government offices and services bookable through GovConnect",
+            "description": "Each target (a service at an office) with its id for get_govconnect_slots. `available: false` when the citizen has no GovConnect session. The citizen books in the portal.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "502": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/booking/slots": {
+          "get": {
+            "tags": [
+              "GovConnect"
+            ],
+            "operationId": "get_govconnect_slots",
+            "summary": "Get free GovConnect appointment times on one date",
+            "description": "Only free times are listed; a held or booked time drops out.",
+            "parameters": [
+              {
+                "name": "target",
+                "in": "query",
+                "required": true,
+                "description": "Target id from list_govconnect_services.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "date",
+                "in": "query",
+                "required": true,
+                "description": "Date, YYYY-MM-DD.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "400": {
+                "$ref": "#/components/responses/Error"
+              },
+              "502": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/booking/appointments": {
+          "get": {
+            "tags": [
+              "GovConnect"
+            ],
+            "operationId": "list_my_govconnect_appointments",
+            "summary": "List the citizen's GovConnect appointments",
+            "description": "Each with GovConnect's own status (`mg.status`, shown as sent), and `mg.transfer` when it was moved to another service.",
+            "parameters": [
+              {
+                "name": "limit",
+                "in": "query",
+                "required": false,
+                "description": "Rows, e.g. 50.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              {
+                "name": "offset",
+                "in": "query",
+                "required": false,
+                "description": "Rows to skip.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "502": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/booking/appointments/by-code": {
+          "post": {
+            "tags": [
+              "GovConnect"
+            ],
+            "operationId": "find_govconnect_appointment",
+            "summary": "Look up one of the citizen's GovConnect appointments by code",
+            "description": "Read only, although it is a POST. Somebody else's code answers like an unknown one.",
+            "requestBody": {
+              "required": true,
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "required": [
+                      "code"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "description": "The appointment code the citizen was given."
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "400": {
+                "$ref": "#/components/responses/Error"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              },
+              "502": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/chpa/overview": {
+          "get": {
+            "tags": [
+              "CH&PA"
+            ],
+            "operationId": "get_chpa_overview",
+            "summary": "Get the citizen's CH&PA planning overview",
+            "description": "Profiles, applications, pre-consultations, meetings, payments and requests for information, each with its status, and `needsYou`: every item whose next move is the citizen's. `available: false` when CH&PA is not open to this account.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/chpa/services": {
+          "get": {
+            "tags": [
+              "CH&PA"
+            ],
+            "operationId": "list_chpa_services",
+            "summary": "List CH&PA's planning services and what each requires",
+            "description": "Every application type with its description, the documents it requires (mandatory or optional) and whether a pre-consultation is offered. Not the citizen's data.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/chpa/applications": {
+          "get": {
+            "tags": [
+              "CH&PA"
+            ],
+            "operationId": "list_my_chpa_applications",
+            "summary": "List the citizen's CH&PA planning applications",
+            "description": "Each with its status.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/chpa/applications/{applicationId}": {
+          "get": {
+            "tags": [
+              "CH&PA"
+            ],
+            "operationId": "get_chpa_application",
+            "summary": "Get one CH&PA planning application",
+            "description": "Status and timeline, the document checklist with CH&PA's validation, readiness while editable, the decision once there is one, and its requests, payments, meetings and issued documents.",
+            "parameters": [
+              {
+                "name": "applicationId",
+                "in": "path",
+                "required": true,
+                "description": "Reference from list_my_chpa_applications.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              },
+              "504": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/chpa/pre-consultations": {
+          "get": {
+            "tags": [
+              "CH&PA"
+            ],
+            "operationId": "list_my_chpa_pre_consultations",
+            "summary": "List the citizen's CH&PA pre-consultations",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/chpa/pre-consultations/{preConsultationId}": {
+          "get": {
+            "tags": [
+              "CH&PA"
+            ],
+            "operationId": "get_chpa_pre_consultation",
+            "summary": "Get one CH&PA pre-consultation",
+            "description": "Including the fee CH&PA hold on it, its meeting and CH&PA's decision once made.",
+            "parameters": [
+              {
+                "name": "preConsultationId",
+                "in": "path",
+                "required": true,
+                "description": "Reference from list_my_chpa_pre_consultations.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "404": {
+                "$ref": "#/components/responses/Error"
+              },
+              "504": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/chpa/meetings": {
+          "get": {
+            "tags": [
+              "CH&PA"
+            ],
+            "operationId": "list_my_chpa_meetings",
+            "summary": "List the citizen's CH&PA meetings",
+            "description": "Tentative (requested), then Scheduled (confirmed by CH&PA), then Completed or Cancelled.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/chpa/meetings/slots": {
+          "get": {
+            "tags": [
+              "CH&PA"
+            ],
+            "operationId": "list_chpa_meeting_dates",
+            "summary": "List the meeting dates and times CH&PA have opened",
+            "description": "Each date marked `bookable`. The citizen requests a slot in the portal.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              },
+              "502": {
+                "$ref": "#/components/responses/Error"
+              },
+              "504": {
+                "$ref": "#/components/responses/Error"
+              }
+            }
+          }
+        },
+        "/chpa/payments": {
+          "get": {
+            "tags": [
+              "CH&PA"
+            ],
+            "operationId": "list_my_chpa_payments",
+            "summary": "List the CH&PA fees on the citizen's records",
+            "description": "`paid` only when CH&PA say Paid; `owed` = unpaid and not a GYD 0 charge. Paying is done with CH&PA's cashier.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/chpa/information-requests": {
+          "get": {
+            "tags": [
+              "CH&PA"
+            ],
+            "operationId": "list_my_chpa_information_requests",
+            "summary": "List CH&PA's requests for information to the citizen",
+            "description": "Questions CH&PA raised on an application; the citizen answers in the portal.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        },
+        "/enrolment/info": {
+          "get": {
+            "tags": [
+              "e-ID"
+            ],
+            "operationId": "get_eid_enrolment_info",
+            "summary": "Get e-ID enrolment centres and what to bring",
+            "description": "`booking.available` (false while GovConnect access is pending), centres, documents to bring, instructions and contact. Not the citizen's data.",
+            "responses": {
+              "200": {
+                "$ref": "#/components/responses/Object"
+              }
+            }
+          }
+        }
+      },
+      "components": {
+        "securitySchemes": {
+          "bearerAuth": {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT",
+            "description": "The citizen's access token: the Keycloak realm's RS256 token the portal hands out at sign-in (client citizen-portal, 30-minute lifetime), forwarded unchanged from the frontend."
+          }
+        },
+        "schemas": {
+          "ListEnvelope": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "total": {
+                "type": "integer"
+              }
+            }
+          },
+          "Error": {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "example": "STEP_UP_REQUIRED"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "details": {},
+                  "reasonCode": {
+                    "type": "string"
+                  },
+                  "requestId": {
+                    "type": "string"
+                  },
+                  "timestamp": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "Object": {
+            "description": "JSON object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "List": {
+            "description": "A collection, as {items, total}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListEnvelope"
+                }
+              }
+            }
+          },
+          "Error": {
+            "description": "Error (standard contract)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+kind: ConfigMap
+metadata:
+  name: askgov-litellm-mcp-specs

@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: askgov-api
+spec:
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+    - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+    - name: http
+      port: 4100
+      protocol: TCP
+      targetPort: 4100
+  selector:
+    app: askgov-api
+  sessionAffinity: None
+  type: ClusterIP

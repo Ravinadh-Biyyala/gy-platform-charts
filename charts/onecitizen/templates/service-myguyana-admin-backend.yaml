@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: myguyana-admin-backend
+    app.kubernetes.io/part-of: myguyana-admin-portal
+  name: myguyana-admin-backend
+spec:
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+    - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+    - name: http
+      port: 8081
+      protocol: TCP
+      targetPort: http
+  selector:
+    app.kubernetes.io/name: myguyana-admin-backend
+  sessionAffinity: None
+  type: ClusterIP

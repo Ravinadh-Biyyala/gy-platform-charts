@@ -1,15 +1,41 @@
-imagePullSecrets:
-  - name: ekdigital-regcred
+replicas:
+  myguyanaAdminBackend: 1
+  myguyanaAdminFrontend: 1
+  onecitizenBackend: 1
+  onecitizenFrontend: 1
 
-workloads:
-  onecitizen-backend:
-    backend:
-      image: ekdigital/onecitizen-nonprod:dev-backend-v126
+images:
+  myguyanaAdminBackend: "ekdigital/onecitizen-nonprod:myguyana-admin-dev-backend-v6@sha256:0861f7356c7fe963700ef96e7dcb022e9c5281cee168e3d3fff105f9593dc6ca"
+  myguyanaAdminFrontend: "ekdigital/onecitizen-nonprod:myguyana-admin-dev-frontend-v6@sha256:ef9242cb78f8050c2693bff0839c71902c2ae1703c56617a23c7eeca895ff7a7"
+  onecitizenBackend: "ekdigital/onecitizen-nonprod:dev-backend-v147"
+  onecitizenFrontend: "ekdigital/onecitizen-nonprod:dev-frontend-v146"
+  postgres: "postgres:16"
 
-  onecitizen-frontend:
-    frontend:
-      image: ekdigital/onecitizen-nonprod:dev-frontend-v127
+storage:
+  postgres: 50Gi
 
-  onecitizen-askgov-agent:
-    askgov-agent:
-      image: ekdigital/askgov-nonprod:dev-agent-v127
+resources:
+  myguyanaAdminBackend:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  myguyanaAdminFrontend:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  onecitizenBackend:
+    requests:
+      cpu: 100m
+      memory: 192Mi
+    limits:
+      memory: 512Mi
+  onecitizenFrontend:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 128Mi

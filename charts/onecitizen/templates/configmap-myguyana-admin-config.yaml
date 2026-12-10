@@ -1,0 +1,44 @@
+apiVersion: v1
+data:
+  API_DOCS_ENABLED: "false"
+  APP_NAME: MyGuyana Staff Portal
+  APP_PUBLIC_URL: https://onecitizendev.portal.gov.gy
+  AUTH_COOKIE_SECURE: "true"
+  AUTH_MODE: enforce
+  BASE_PATH: /staff/api
+  CORS_ORIGINS: https://onecitizendev.portal.gov.gy
+  DMS_ENABLED: "true"
+  DMS_URL: http://mayan-node-backend.mayan-edms.svc.cluster.local:4000
+  GRO_API_URL: http://gro-admin-backend.gro-dev.svc.cluster.local:8081/staff
+  KC_CLIENT_ID: myguyana-portal
+  KC_GRO_CLIENT_ID: gro-portal
+  KC_MOF_CLIENT_ID: mof-portal
+  KC_REALM: Guyana-Gov-dev
+  KC_URL: https://keycloakdev.portal.gov.gy
+  LOG_FORMAT: json
+  LOG_LEVEL: info
+  MAIL_ENABLED: "true"
+  MAIL_FROM: MyGuyana Staff Portal <noreply.myguyana@gmail.com>
+  MFA_ENABLED: "true"
+  MFA_ORIGINS: https://onecitizendev.portal.gov.gy
+  MFA_PHONE_ATTRIBUTE: mobile
+  MFA_PUBLIC_URL: https://onecitizendev.portal.gov.gy
+  MFA_REQUIRE_MOBILE: "true"
+  MFA_RP_ID: onecitizendev.portal.gov.gy
+  MINISTRY_API_TIMEOUT_MS: "15000"
+  MOF_API_URL: http://mof-admin-backend.mof-dev.svc.cluster.local:8081/staff
+  NODE_ENV: production
+  PASSWORD_INVITE_TTL_HOURS: "72"
+  PG_POOL_MAX: "10"
+  PORT: "8081"
+  REDIS_ENABLED: "false"
+  SMS_ENABLED: "false"
+  SMTP_HOST: smtp.gmail.com
+  SMTP_PORT: "587"
+  SMTP_SECURE: "false"
+  SMTP_USER: noreply.myguyana@gmail.com
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/part-of: myguyana-admin-portal
+  name: myguyana-admin-config
