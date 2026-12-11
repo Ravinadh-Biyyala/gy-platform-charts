@@ -1,0 +1,12 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: icm-api
+  labels:
+    {{- include "icm.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: icm-api
+      app.kubernetes.io/instance: {{ .Release.Name }}

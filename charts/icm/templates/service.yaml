@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: icm-api
+  labels:
+    {{- include "icm.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: icm-api
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP

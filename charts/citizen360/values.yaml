@@ -1,5 +1,77 @@
-# Base values. Everything environment-specific is in values-<env>.yaml.
-# Use: helm upgrade --install <release> . -n <namespace> -f values-<env>.yaml
-roleBindings: {}
-services: {}
-statefulSets: {}
+replicaCount: 2
+
+image:
+  repository: docker.io/ekdigital/citizen360-backend
+  tag: uat-latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets:
+  - name: ekdigital-regcred
+
+service:
+  type: ClusterIP
+  port: 8081
+
+terminationGracePeriodSeconds: 30
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    memory: 512Mi
+
+migrationJob:
+  enabled: false
+  name: citizen360-migrate
+  image:
+    repository: ""
+    tag: ""
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+config:
+  NODE_ENV: "production"
+  DEPLOYMENT_ENV: "development"
+  PORT: "8081"
+  BASE_PATH: "/api"
+  JSON_BODY_LIMIT: "64kb"
+  LOG_LEVEL: "info"
+  LOG_FORMAT: "json"
+  PG_POOL_MAX: "10"
+  PG_IDLE_TIMEOUT_MS: "30000"
+  PG_STATEMENT_TIMEOUT_MS: "5000"
+  MIGRATION_ROLE: "c360_owner"
+  API_DOCS_ENABLED: "false"
+  AUTH_MODE: "enforce"
+  AUTH_AUDIENCE: "citizen360"
+  CITIZEN_ISSUER: "http://localhost:8190/realms/Guyana-Citizen"
+  CITIZEN_JWKS_URI: ""
+  CITIZEN_CLIENTS: "myguyana-backend"
+  STAFF_ISSUER: "http://localhost:8190/realms/Guyana-Gov"
+  STAFF_JWKS_URI: ""
+  STAFF_CLIENTS: "myguyana-portal"
+  RESOLVER_CLIENTS: "myguyana-backend"
+  SYSTEM_ISSUER: ""
+  SYSTEM_JWKS_URI: ""
+  SYSTEM_CLIENTS: "icm-api"
+  AGENCY_IDENTIFIER_CLIENTS: "icm-api"
+  PDP_MODE: "local"
+  PDP_LOCAL_CITIZEN_PURPOSES: "SELF_SERVICE,PREFILL"
+  PDP_LOCAL_STAFF_PURPOSES: "STAFF_VIEW"
+  PDP_POLICY_FILE: ""
+  PDP_KEYCLOAK_URL: ""
+  PDP_KEYCLOAK_CLIENT_ID: "citizen360-pdp"
+  PDP_KEYCLOAK_TIMEOUT_MS: "3000"
+  KEY_SERVICE_MODE: "local"
+  RATE_LIMIT_WINDOW_MS: "60000"
+  RATE_LIMIT_MAX: "600"
+
+secretNames:
+  api: citizen360-secrets
+  migrator: citizen360-migrator

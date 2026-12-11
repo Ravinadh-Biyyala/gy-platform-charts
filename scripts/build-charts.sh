@@ -1,31 +1,20 @@
 #!/bin/bash
 set -euo pipefail
 
-CTX="${1:-DEV}"
-NS="${2:-onecitizen-dev}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-
 cd "$ROOT"
 
-echo "================================"
-echo " EXPORTING KUBERNETES RESOURCES"
-echo "================================"
-
-"$ROOT/scripts/export-namespace.sh" \
-  "$CTX" "$NS" "exports/$CTX/$NS-raw"
-
-echo ""
 echo "================================"
 echo " BUILDING AND VALIDATING CHARTS"
 echo "================================"
 
-for chart in onecitizen askgov; do
+for chart in onecitizen askgov citizen360 icm; do
   echo ""
   echo "========== $chart =========="
 
   DIR="charts/$chart"
-  VALUES="$DIR/values-$([[ "$CTX" == "DEV" ]] && echo dev || echo "$CTX" | tr '[:upper:]' '[:lower:]').yaml"
-  OUTPUT="/tmp/${chart}-${CTX}-rendered.yaml"
+  VALUES="$DIR/values-dev.yaml"
+  OUTPUT="/tmp/${chart}-DEV-rendered.yaml"
 
   if [[ ! -f "$VALUES" ]]; then
     echo "ERROR: Missing values file: $VALUES"
@@ -35,7 +24,7 @@ for chart in onecitizen askgov; do
   helm lint "$DIR" -f "$VALUES"
 
   helm template "$chart" "$DIR" \
-    -n "$NS" -f "$VALUES" > "$OUTPUT"
+    -n onecitizen-dev -f "$VALUES" > "$OUTPUT"
 
   if grep -Eq '<no value>|\{\{' "$OUTPUT"; then
     echo "ERROR: Unresolved Helm template found"
@@ -48,5 +37,5 @@ done
 
 echo ""
 echo "================================"
-echo " ALL CHART VALIDATIONS PASSED"
+echo " ALL FOUR CHARTS VALIDATED"
 echo "================================"
