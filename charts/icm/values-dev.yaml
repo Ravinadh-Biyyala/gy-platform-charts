@@ -1,0 +1,57 @@
+replicaCount: 2
+revisionHistoryLimit: 5
+
+image:
+  repository: REPLACE_WITH_ICM_IMAGE_REPOSITORY
+  tag: REPLACE_WITH_IMAGE_TAG
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+service:
+  port: 80
+
+config:
+  DEPLOYMENT_ENV: "uat"
+  PORT: "8310"
+  BASE_PATH: "/icm"
+  JSON_BODY_LIMIT: "16kb"
+  PG_POOL_MAX: "10"
+  PG_IDLE_TIMEOUT_MS: "30000"
+  PG_STATEMENT_TIMEOUT_MS: "5000"
+  PG_APPLICATION_NAME: "icm-api"
+  AUTH_MODE: "enforce"
+  OIDC_ISSUER: "REPLACE_WITH_UAT_OIDC_ISSUER"
+  OIDC_JWKS_URI: ""
+  OIDC_AUDIENCE: "icm"
+  OIDC_ALLOWED_CLIENTS: "REPLACE_WITH_UAT_ALLOWED_CLIENTS"
+  OIDC_REQUIRED_ROLE: ""
+  CONSENT_VERIFIER_CLIENTS: ""
+  ACCOUNT_ID_KEY_CURRENT: "REPLACE_WITH_CURRENT_KEY_ID"
+  RATE_LIMIT_WINDOW_MS: "60000"
+  RATE_LIMIT_MAX: "120"
+  VERIFIER_RATE_LIMIT_MAX: "1200"
+  API_DOCS_ENABLED: "false"
+  LOG_LEVEL: "info"
+  LOG_FORMAT: "json"
+
+secretNames:
+  api: icm-api
+  migrator: icm-migrator
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
+
+migrationResources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+podSecurity:
+  enabled: false
